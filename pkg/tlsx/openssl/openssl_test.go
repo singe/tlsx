@@ -19,6 +19,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -27,6 +28,32 @@ import (
 	"github.com/projectdiscovery/tlsx/pkg/tlsx/clients"
 	"github.com/stretchr/testify/require"
 )
+
+func TestCertificatesWithoutLeaf(t *testing.T) {
+	leaf := &x509.Certificate{Raw: []byte("leaf")}
+	intermediate := &x509.Certificate{Raw: []byte("intermediate")}
+	root := &x509.Certificate{Raw: []byte("root")}
+
+	tests := []struct {
+		name  string
+		certs []*x509.Certificate
+		leaf  *x509.Certificate
+		want  []*x509.Certificate
+	}{
+		{name: "leaf first", certs: []*x509.Certificate{leaf, intermediate, root}, leaf: leaf, want: []*x509.Certificate{intermediate, root}},
+		{name: "leaf absent", certs: []*x509.Certificate{intermediate, root}, leaf: leaf, want: []*x509.Certificate{intermediate, root}},
+		{name: "nil leaf", certs: []*x509.Certificate{leaf, intermediate}, want: []*x509.Certificate{leaf, intermediate}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := certificatesWithoutLeaf(test.certs, test.leaf)
+			if !reflect.DeepEqual(test.want, got) {
+				t.Fatalf("expected chain %v, got %v", test.want, got)
+			}
+		})
+	}
+}
 
 func TestGetCipherSuites(t *testing.T) {
 	var ciphers []string
