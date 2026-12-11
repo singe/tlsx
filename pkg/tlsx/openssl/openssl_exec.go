@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/projectdiscovery/tlsx/pkg/tlsx/supportedgroups"
 	errorutils "github.com/projectdiscovery/utils/errors" //nolint
 )
 
@@ -107,6 +108,9 @@ func getResponse(ctx context.Context, opts *Options) (*Response, errorutils.Erro
 		// add openssl response
 		return nil, allerrors.Msgf("failed to parse openssl response. original response is:\n%v", *result).Msgf(commadFormat, result.Command) //nolint
 	}
+	if opts.Trace {
+		response.SupportedGroups = supportedgroups.FromOpenSSLTrace(result.Stdout + "\n" + result.Stderr)
+	}
 	response.ClientCertRequired = isClientCertRequired(result.Stderr)
 	return response, nil
 }
@@ -125,6 +129,18 @@ readline:
 		return osession, nil
 	}
 	line = strings.TrimSpace(line)
+	// Newer OpenSSL releases report negotiated session details as top-level
+	// fields instead of the legacy SSL-Session block.
+	switch {
+	case strings.HasPrefix(line, "Protocol version:"), strings.HasPrefix(line, "Protocol:"):
+		osession.Protocol = parseColonValue(line)
+	case strings.HasPrefix(line, "Ciphersuite:"):
+		osession.Cipher = parseColonValue(line)
+	case strings.HasPrefix(line, "New,"):
+		if _, cipher, ok := strings.Cut(line, "Cipher is "); ok {
+			osession.Cipher = strings.TrimSpace(cipher)
+		}
+	}
 	if strings.HasPrefix(line, "SSL-Session") {
 		inFlight = true
 		goto readline
@@ -144,6 +160,14 @@ readline:
 		}
 	}
 	goto readline
+}
+
+func parseColonValue(line string) string {
+	_, value, ok := strings.Cut(line, ":")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(value)
 }
 
 // parseCertificate dumped by openssl
